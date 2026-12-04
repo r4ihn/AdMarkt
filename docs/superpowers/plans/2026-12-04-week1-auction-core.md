@@ -77,7 +77,7 @@ Inputs the spec implies but its rule list doesn't spell out; each has a test in 
   - `microsToCpm(micros: number): number`
   - `const MIN_INCREMENT_MICROS = 10_000`
 
-- [ ] **Step 1: Create the workspace.** Write the root `package.json` with
+- [x] **Step 1: Create the workspace.** Write the root `package.json` with
   `"private": true`, `"type": "module"`, `"workspaces": ["shared", "exchange"]`, and these scripts:
   `"test": "vitest run"`, `"typecheck": "tsc --noEmit"`, `"check": "npm run typecheck && npm test"`.
   Then install the dev dependencies:
