@@ -37,7 +37,9 @@ of it in an interview.
 - G6. Unit tests for all auction logic; integration tests for the HTTP path.
 
 **Non-goals** (explicitly not built in the core)
-- Real money, real advertisers, real ad rendering or a user-facing UI.
+- Real money, real advertisers, real ad rendering or a user-facing app. (The
+  one exception is the optional, read-only live auction feed in §10.1, a
+  demo page and not a product UI.)
 - Authentication / multi-tenant accounts.
 - Cloud deployment (runs on a laptop with Docker Compose; cloud is a stretch).
 - Machine-learning bid prediction.
@@ -324,6 +326,46 @@ For each impression:
   second-price comparison (from PostgreSQL).
 
 **Stretch:** OpenTelemetry tracing across exchange → bidders.
+
+### 10.1 Optional stretch: live auction feed
+
+**Why:** people who won't run the project (recruiters, interviewers) can *see*
+auctions happen, and it makes a good GIF for the README. **When:** after
+Phase 1 (week 4), so it never delays the application. About one day of work.
+
+**What it looks like:** one page where each auction scrolls past as it happens:
+
+```
+10:00:01.123  auc-8812  bidder-a 1.20 ✅  bidder-b ⏱ timeout  bidder-c ❌ error   → a pays 0.51
+10:00:01.130  auc-8813  bidder-a 0.40 ✗ below floor  bidder-c 0.90 ✅            → c pays 0.51
+```
+Plus a small header: auctions/s, fill rate, current p99. These are computed in
+the browser from the events it receives.
+
+**How it works:**
+- The exchange serves `GET /live` (one static HTML file with a small script, no
+  framework) and `GET /live/events`, a **Server-Sent Events** (SSE) stream.
+  SSE is a one-way, server → browser stream over plain HTTP; the browser
+  reads it with the built-in `EventSource`.
+- After an auction's reply is sent, the exchange hands a compact summary (a
+  subset of `AuctionEvent`, §6.3) to an in-memory broadcaster, which writes
+  it to every connected browser.
+- **It must never slow the hot path:**
+  - It is turned off unless `LIVE_FEED=true`.
+  - It is **sampled**: at most 20 events/s are sent per browser, no matter how
+    many auctions are running.
+  - If a browser's connection can't keep up (the socket write reports
+    back-pressure), events for that browser are skipped, not queued.
+  - When a browser disconnects, it is removed from the broadcaster.
+- Metric: `live_feed_clients` (gauge).
+- Read-only, no login. It runs on localhost only, like the rest of the project.
+
+**Tests:**
+- An integration test opens `/live/events`, runs one auction, and receives
+  its summary.
+- A unit test of the broadcaster shows that sampling caps output at 20/s, and
+  that a "stuck" client is skipped without blocking others.
+- A k6 run with the feed open shows p99 unchanged compared with the baseline.
 
 ## 11. Testing strategy
 

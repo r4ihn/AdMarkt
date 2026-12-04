@@ -28,6 +28,10 @@ Push to a **public** GitHub repo from week 1, so the person who referred you can
 share the link at any time. A clear "Work in progress" note plus a "What's next"
 list in the README is fine. Unfinished-but-honest looks better than nothing.
 
+There's also an **optional live auction feed page** (about 1 day, any time after
+week 4). It gives people who won't run the code something to watch. See
+"Optional — The live auction feed" near the end.
+
 ---
 
 ## Part 0 — Words you need to know
@@ -478,6 +482,55 @@ stats. I used that to run a first-price vs second-price experiment, and found Y.
 - Why is p99 more important than the average?
 - What would break first at 10× traffic, and how would you find out?
 - At-least-once vs exactly-once in your aggregator.
+
+---
+
+## Optional — The live auction feed (any time after week 4, about 1 day)
+
+An exchange has no app. This page is a "window" so people can *watch*
+auctions happen. Record a short GIF of it during a k6 run and put it at the top
+of your README. Design: §10.1.
+
+```
+10:00:01.123  auc-8812  bidder-a 1.20 ✅  bidder-b ⏱ timeout  bidder-c ❌ error   → a pays 0.51
+10:00:01.130  auc-8813  bidder-a 0.40 ✗ below floor  bidder-c 0.90 ✅            → c pays 0.51
+```
+
+### Learn
+- Server-Sent Events, the idea and the message format (MDN) —
+  <https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events>
+- `EventSource` in the browser (MDN) — <https://developer.mozilla.org/en-US/docs/Web/API/EventSource>
+- Fastify: writing directly to the response stream (`reply.hijack()` and
+  `reply.raw`) — <https://fastify.dev/docs/latest/Reference/Reply/>
+- Back-pressure (why `write()` can return `false`) —
+  <https://nodejs.org/en/learn/modules/backpressuring-in-streams>
+- Serving a static file with `@fastify/static` — <https://github.com/fastify/fastify-static>
+
+**SSE in one sentence:** the browser opens one long HTTP request, and the server
+keeps writing lines like `data: {...}\n\n` to it, one per event.
+
+### Build
+1. `exchange/src/liveFeed.ts`: a small "broadcaster" with three jobs:
+   add a client, remove a client, and publish a summary.
+   - **Sampling:** send at most 20 events per second per client. Skip the rest.
+   - **Slow client:** if `write()` returns `false`, skip that client until
+     its `'drain'` event fires. Never build up a queue.
+2. Routes, registered only when `LIVE_FEED=true`:
+   - `GET /live/events` sets the header `Content-Type: text/event-stream`, adds
+     the client, and removes it when the connection closes.
+   - `GET /live` serves `exchange/public/live.html`.
+3. After an auction's reply is sent, call `publish(summary)`, next to where you
+   send the Kafka event (or where it will go later).
+4. `live.html`: plain HTML with a `<script>` that uses `new EventSource("/live/events")`.
+   It adds a row for each message and keeps only the newest 50 rows. A header
+   shows auctions/s and fill rate, counted in the browser.
+5. Add the gauge `live_feed_clients`.
+
+### Check
+- Unit test: publish 1,000 summaries in one second → a client gets ≤ 20.
+- Unit test: a client whose `write()` returns `false` is skipped, and the others still receive events.
+- Integration test: open `/live/events`, run one auction, and receive its summary.
+- k6 with the page open: p99 is about the same as your baseline.
 
 ---
 
